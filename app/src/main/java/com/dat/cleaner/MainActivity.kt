@@ -15,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import com.dat.cleaner.notification.Notifier
 import com.dat.cleaner.ui.AppScreen
 import com.dat.cleaner.ui.Blue
 
@@ -24,10 +25,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) handle(intent)
         setContent {
             MaterialTheme(colorScheme = lightColorScheme(primary = Blue, background = Color.White, surface = Color.White)) {
                 AppScreen(
                     model = model,
+                    onNotificationSettings = {
+                        open(
+                            this,
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+                        )
+                    },
                     onGrantAccess = { open(this, Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                     onOpenStorage = { open(this, Intent(StorageManager.ACTION_MANAGE_STORAGE)) },
                     onOpenApp = { packageName ->
@@ -42,6 +51,16 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    /** Tapping a high cache notification opens the Clear screen. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent) {
+        if (intent.getBooleanExtra(Notifier.EXTRA_OPEN_CLEAN, false)) model.setOpenClean(true)
     }
 
     override fun onResume() {

@@ -8,12 +8,14 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.dat.cleaner.core.sanitizeInterval
+import com.dat.cleaner.notification.Notifier
 import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 class MonitorWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result = try {
         StorageMonitor.scan(applicationContext)
+        Notifier.afterScan(applicationContext)
         Result.success()
     } catch (e: CancellationException) {
         throw e

@@ -15,8 +15,9 @@ Stage 1: app detection, storage monitoring and the rotary home screen.
 - CLEAR: you clear each app in Android, D.A.T measures and records what was freed
 - Stats: week, month and year charts, cleaning history, free storage
 
+- Notifications: high cache, total cache, missing access, completed checks
+
 ## Not built yet
-- Notifications
 - Silent or scheduled cleaning (needs Shizuku or system access)
 
 ## Before publishing on Google Play

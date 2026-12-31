@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -77,6 +78,7 @@ private enum class Sort(val title: String) {
 @Composable
 fun AppScreen(
     model: MainViewModel,
+    onNotificationSettings: () -> Unit,
     onGrantAccess: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenApp: (String) -> Unit,
@@ -92,6 +94,13 @@ fun AppScreen(
     // Only attempts that really freed something count as a cleaning.
     val lastCleaned = remember(cleans) {
         cleans.filter { it.freedBytes > 0 }.groupBy { it.packageName }.mapValues { e -> e.value.maxOf { it.time } }
+    }
+
+    LaunchedEffect(state.openClean) {
+        if (state.openClean) {
+            cleaning = true
+            model.setOpenClean(false)
+        }
     }
 
     Scaffold(
@@ -133,7 +142,7 @@ fun AppScreen(
                         Overview(state, cleans, scans, Modifier.weight(1f))
                     }
                 }
-                Tab.MORE -> More(state, content, model)
+                Tab.MORE -> More(state, content, model, onNotificationSettings)
             }
         }
     }
@@ -300,7 +309,7 @@ private val intervals = listOf(
 )
 
 @Composable
-private fun More(state: UiState, modifier: Modifier, model: MainViewModel) {
+private fun More(state: UiState, modifier: Modifier, model: MainViewModel, onNotificationSettings: () -> Unit) {
     var custom by rememberSaveable { mutableStateOf("") }
     Column(modifier.verticalScroll(rememberScrollState())) {
         Text("Monitoring", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
@@ -329,6 +338,7 @@ private fun More(state: UiState, modifier: Modifier, model: MainViewModel) {
         ) { Text("Use custom schedule") }
         val current = if (state.intervalMinutes == 0L) "off" else "about every ${state.intervalMinutes} minutes"
         Text("Background monitoring is $current.", modifier = Modifier.padding(vertical = 12.dp))
+        NotificationSettings(state, model::setNotify, onNotificationSettings)
     }
 }
 

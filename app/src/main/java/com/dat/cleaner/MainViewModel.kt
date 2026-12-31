@@ -15,6 +15,8 @@ import com.dat.cleaner.data.ScanRecord
 import com.dat.cleaner.monitoring.DeviceStorage
 import com.dat.cleaner.monitoring.MonitorScheduler
 import com.dat.cleaner.monitoring.StorageMonitor
+import com.dat.cleaner.notification.Notifier
+import com.dat.cleaner.notification.NotifyPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -31,6 +33,9 @@ data class UiState(
     val device: DeviceStorage? = null,
     val message: String? = null,
     val cleanResult: String? = null,
+    val notify: NotifyPrefs = NotifyPrefs(),
+    val notificationsAllowed: Boolean = true,
+    val openClean: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -41,6 +46,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         UiState(
             intensity = Intensity.entries.getOrElse(prefs.getInt("intensity", 1)) { Intensity.MEDIUM },
             intervalMinutes = prefs.getLong("interval", 60),
+            notify = Notifier.load(app),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -73,6 +79,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Called whenever the app comes back to the front. */
     fun onReturn() {
+        _state.value = _state.value.copy(notificationsAllowed = Notifier.allowed(getApplication()))
         viewModelScope.launch {
             val result = CleanVerifier.finish(getApplication())
             if (result != null) {
@@ -108,6 +115,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             _state.value = _state.value.copy(scanning = false, message = error)
         }
+    }
+
+    fun setNotify(value: NotifyPrefs) {
+        Notifier.save(getApplication(), value)
+        _state.value = _state.value.copy(notify = value)
+    }
+
+    fun setOpenClean(open: Boolean) {
+        _state.value = _state.value.copy(openClean = open)
     }
 
     fun setIntensity(intensity: Intensity) {
