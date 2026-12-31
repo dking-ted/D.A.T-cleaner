@@ -5,7 +5,11 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dat.cleaner.cleaning.AutoClean
+import com.dat.cleaner.cleaning.CleanScheduler
 import com.dat.cleaner.cleaning.CleanVerifier
+import com.dat.cleaner.cleaning.ShizukuCleaner
+import com.dat.cleaner.cleaning.ShizukuState
 import com.dat.cleaner.core.Intensity
 import com.dat.cleaner.core.sanitizeInterval
 import com.dat.cleaner.data.AppDatabase
@@ -18,12 +22,14 @@ import com.dat.cleaner.monitoring.StorageMonitor
 import com.dat.cleaner.notification.Notifier
 import com.dat.cleaner.notification.NotifyPrefs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import rikka.shizuku.Shizuku
 
 data class UiState(
     val intensity: Intensity = Intensity.MEDIUM,
@@ -36,6 +42,9 @@ data class UiState(
     val notify: NotifyPrefs = NotifyPrefs(),
     val notificationsAllowed: Boolean = true,
     val openClean: Boolean = false,
+    val shizuku: ShizukuState = ShizukuState.NOT_INSTALLED,
+    val autoClean: AutoClean = AutoClean(),
+    val cleaningNow: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -47,6 +56,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             intensity = Intensity.entries.getOrElse(prefs.getInt("intensity", 1)) { Intensity.MEDIUM },
             intervalMinutes = prefs.getLong("interval", 60),
             notify = Notifier.load(app),
+            autoClean = CleanScheduler.load(app),
         ),
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -62,7 +72,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         dao.scansSince(System.currentTimeMillis() - 366L * 24 * 60 * 60 * 1000)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    // Shizuku may connect, stop or answer a permission request at any time.
+    private val binderReceived = Shizuku.OnBinderReceivedListener { updateShizuku() }
+    private val binderDead = Shizuku.OnBinderDeadListener { updateShizuku() }
+    private val permissionResult = Shizuku.OnRequestPermissionResultListener { _, _ -> updateShizuku() }
+
+    private fun updateShizuku() {
+        _state.value = _state.value.copy(shizuku = ShizukuCleaner.state(getApplication()))
+    }
+
+    override fun onCleared() {
+        Shizuku.removeBinderReceivedListener(binderReceived)
+        Shizuku.removeBinderDeadListener(binderDead)
+        Shizuku.removeRequestPermissionResultListener(permissionResult)
+    }
+
+    fun requestShizuku() {
+        if (Shizuku.pingBinder()) Shizuku.requestPermission(1)
+    }
+
+    fun setAutoClean(value: AutoClean) {
+        CleanScheduler.save(getApplication(), value)
+        _state.value = _state.value.copy(autoClean = value)
+    }
+
+    fun cleanAll() {
+        if (_state.value.cleaningNow) return
+        _state.value = _state.value.copy(cleaningNow = true, cleanResult = null)
+        viewModelScope.launch {
+            val result = try {
+                ShizukuCleaner.clean(getApplication()).let { "${it.title}. ${it.message}" }
+            } catch (e: TimeoutCancellationException) {
+                "Cleaning failed. Shizuku did not respond."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                "Cleaning failed. ${e.message ?: e.javaClass.simpleName}"
+            }
+            _state.value = _state.value.copy(cleaningNow = false, cleanResult = result)
+        }
+    }
+
     init {
+        Shizuku.addBinderReceivedListenerSticky(binderReceived)
+        Shizuku.addBinderDeadListener(binderDead)
+        Shizuku.addRequestPermissionResultListener(permissionResult)
         MonitorScheduler.schedule(app, _state.value.intervalMinutes, replace = false)
     }
 
@@ -79,6 +133,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Called whenever the app comes back to the front. */
     fun onReturn() {
+        updateShizuku()
         _state.value = _state.value.copy(notificationsAllowed = Notifier.allowed(getApplication()))
         viewModelScope.launch {
             val result = CleanVerifier.finish(getApplication())

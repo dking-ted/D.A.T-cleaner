@@ -21,6 +21,7 @@ data class NotifyPrefs(
     val scanDone: Boolean = false,
     val accessNeeded: Boolean = true,
     val totalLimitMb: Long = 0,
+    val cleaning: Boolean = true,
 )
 
 object Notifier {
@@ -35,6 +36,7 @@ object Notifier {
             scanDone = p.getBoolean("notify_done", false),
             accessNeeded = p.getBoolean("notify_access", true),
             totalLimitMb = p.getLong("total_limit_mb", 0),
+            cleaning = p.getBoolean("notify_clean", true),
         )
     }
 
@@ -44,6 +46,7 @@ object Notifier {
             .putBoolean("notify_done", value.scanDone)
             .putBoolean("notify_access", value.accessNeeded)
             .putLong("total_limit_mb", value.totalLimitMb)
+            .putBoolean("notify_clean", value.cleaning)
             .apply()
     }
 
@@ -93,11 +96,17 @@ object Notifier {
         editor.apply()
     }
 
+    /** Result of an automatic cleaning run. */
+    fun cleaning(context: Context, title: String, text: String) {
+        if (allowed(context) && load(context).cleaning) show(context, 5, "cleaning", title, text, false)
+    }
+
     private fun show(context: Context, id: Int, channel: String, title: String, text: String, openClean: Boolean) {
         val manager = context.getSystemService(NotificationManager::class.java)
         val name = when (channel) {
             "high" -> "High cache"
             "access" -> "Permission needed"
+            "cleaning" -> "Automatic cleaning"
             else -> "Monitoring completed"
         }
         manager.createNotificationChannel(NotificationChannel(channel, name, NotificationManager.IMPORTANCE_DEFAULT))

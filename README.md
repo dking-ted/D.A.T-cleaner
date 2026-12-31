@@ -17,8 +17,11 @@ Stage 1: app detection, storage monitoring and the rotary home screen.
 
 - Notifications: high cache, total cache, missing access, completed checks
 
-## Not built yet
-- Silent or scheduled cleaning (needs Shizuku or system access)
+- Optional silent and scheduled cleaning of all apps through Shizuku
+
+## Limits
+- Android alone never lets an app clear other apps silently
+- Shizuku must be started again after every phone restart
 
 ## Before publishing on Google Play
 `QUERY_ALL_PACKAGES` is restricted and needs a declaration.

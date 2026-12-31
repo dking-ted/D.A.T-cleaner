@@ -15,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import com.dat.cleaner.cleaning.ShizukuState
 import com.dat.cleaner.notification.Notifier
 import com.dat.cleaner.ui.AppScreen
 import com.dat.cleaner.ui.Blue
@@ -30,6 +31,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = lightColorScheme(primary = Blue, background = Color.White, surface = Color.White)) {
                 AppScreen(
                     model = model,
+                    onShizuku = { handleShizuku() },
                     onNotificationSettings = {
                         open(
                             this,
@@ -61,6 +63,16 @@ class MainActivity : ComponentActivity() {
 
     private fun handle(intent: Intent) {
         if (intent.getBooleanExtra(Notifier.EXTRA_OPEN_CLEAN, false)) model.setOpenClean(true)
+    }
+
+    private fun handleShizuku() {
+        val app = "moe.shizuku.privileged.api"
+        when (model.state.value.shizuku) {
+            ShizukuState.NEEDS_PERMISSION -> model.requestShizuku()
+            ShizukuState.NOT_INSTALLED ->
+                open(this, Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/")))
+            else -> packageManager.getLaunchIntentForPackage(app)?.let { open(this, it) }
+        }
     }
 
     override fun onResume() {

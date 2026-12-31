@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dat.cleaner.UiState
+import com.dat.cleaner.cleaning.ShizukuState
 import com.dat.cleaner.core.formatBytes
 import com.dat.cleaner.data.AppRecord
 
@@ -29,6 +30,7 @@ fun CleanScreen(
     apps: List<AppRecord>,
     modifier: Modifier,
     onClean: (AppRecord) -> Unit,
+    onCleanAll: () -> Unit,
     onOpenStorage: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -42,6 +44,13 @@ fun CleanScreen(
             Text("Clear cache", fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Text("1. Tap Clear.\n2. In Android, tap Storage, then Clear cache (not Clear data).\n3. Press Back until you return here.")
             state.cleanResult?.let { Text(it, color = Blue, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp)) }
+            if (state.shizuku == ShizukuState.READY) {
+                Button(
+                    onClick = onCleanAll,
+                    enabled = !state.cleaningNow && state.hasUsageAccess,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (state.cleaningNow) "Cleaning…" else "Clear all caches (Shizuku)") }
+            }
             if (!state.hasUsageAccess) {
                 Text("Grant Usage access on the Home screen first.")
             } else if (over.isEmpty()) {

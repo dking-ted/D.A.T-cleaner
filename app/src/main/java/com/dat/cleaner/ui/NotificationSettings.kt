@@ -30,6 +30,7 @@ fun NotificationSettings(state: UiState, onChange: (NotifyPrefs) -> Unit, onOpen
     if (state.intervalMinutes == 0L) Text("Monitoring is off, so no notifications will be sent.")
     Toggle("App cache passes your knob limit", prefs.highCache) { onChange(prefs.copy(highCache = it)) }
     Toggle("Usage access is missing", prefs.accessNeeded) { onChange(prefs.copy(accessNeeded = it)) }
+    Toggle("Automatic cleaning results", prefs.cleaning) { onChange(prefs.copy(cleaning = it)) }
     Toggle("Every completed check", prefs.scanDone) { onChange(prefs.copy(scanDone = it)) }
     Text("Alert when total cache passes")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

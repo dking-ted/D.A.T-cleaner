@@ -78,6 +78,7 @@ private enum class Sort(val title: String) {
 @Composable
 fun AppScreen(
     model: MainViewModel,
+    onShizuku: () -> Unit,
     onNotificationSettings: () -> Unit,
     onGrantAccess: () -> Unit,
     onOpenStorage: () -> Unit,
@@ -124,7 +125,7 @@ fun AppScreen(
     ) { padding ->
         val content = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)
         if (cleaning) {
-            CleanScreen(state, apps, content, { model.clean(it, onOpenApp) }, onOpenStorage) { cleaning = false }
+            CleanScreen(state, apps, content, { model.clean(it, onOpenApp) }, model::cleanAll, onOpenStorage) { cleaning = false }
         } else {
             when (tab) {
                 Tab.HOME -> Home(state, apps, content, model, onGrantAccess) { cleaning = true }
@@ -142,7 +143,7 @@ fun AppScreen(
                         Overview(state, cleans, scans, Modifier.weight(1f))
                     }
                 }
-                Tab.MORE -> More(state, content, model, onNotificationSettings)
+                Tab.MORE -> More(state, content, model, onShizuku, onNotificationSettings)
             }
         }
     }
@@ -309,7 +310,7 @@ private val intervals = listOf(
 )
 
 @Composable
-private fun More(state: UiState, modifier: Modifier, model: MainViewModel, onNotificationSettings: () -> Unit) {
+private fun More(state: UiState, modifier: Modifier, model: MainViewModel, onShizuku: () -> Unit, onNotificationSettings: () -> Unit) {
     var custom by rememberSaveable { mutableStateOf("") }
     Column(modifier.verticalScroll(rememberScrollState())) {
         Text("Monitoring", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
@@ -338,6 +339,7 @@ private fun More(state: UiState, modifier: Modifier, model: MainViewModel, onNot
         ) { Text("Use custom schedule") }
         val current = if (state.intervalMinutes == 0L) "off" else "about every ${state.intervalMinutes} minutes"
         Text("Background monitoring is $current.", modifier = Modifier.padding(vertical = 12.dp))
+        SilentCleaning(state, onShizuku, model::setAutoClean)
         NotificationSettings(state, model::setNotify, onNotificationSettings)
     }
 }
