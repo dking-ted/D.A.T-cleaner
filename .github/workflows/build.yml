@@ -1,0 +1,53 @@
+name: Build test APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack uploaded ZIP
+        run: |
+          shopt -s nullglob
+          zips=(*.zip)
+          if [ ${#zips[@]} -eq 0 ]; then exit 0; fi
+          if [ ${#zips[@]} -gt 1 ]; then echo "Keep only one ZIP" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
+          unzip -o "${zips[0]}" -x '.github/*'
+          rm "${zips[0]}"
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add -A
+          git commit -m "Unpack project ZIP"
+          git push
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test and build
+        shell: bash
+        run: bash ./gradlew testDebugUnitTest assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/build.log"
+      - name: Build errors
+        if: failure()
+        run: |
+          {
+            echo "## Build errors"
+            echo '```'
+            if [ -f "$RUNNER_TEMP/build.log" ]; then
+              grep -E -A8 '^e: |error:|What went wrong|FAILED' "$RUNNER_TEMP/build.log" | head -150
+            else
+              echo "Failed before the build started. Open the red step."
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dat-cleaner-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
