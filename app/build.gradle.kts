@@ -13,8 +13,8 @@ android {
         applicationId = "com.dat.cleaner"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     // Fixed key so each new APK installs over the old one.

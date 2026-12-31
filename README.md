@@ -8,14 +8,16 @@ Stage 1: app detection, storage monitoring and the rotary home screen.
 3. Download the `dat-cleaner-debug-apk` artifact, unzip it and install the APK.
 4. Open the app and grant **Usage access**.
 
-## What works in this stage
-- Lists installed apps with total, cache and data sizes (needs Usage access)
-- Scheduled monitoring with WorkManager (approximate times)
+## What works
+- App list with total, cache and data sizes (needs Usage access)
+- Scheduled monitoring (approximate times)
 - Knob sets the cache limit: Light 100 MB, Medium 250 MB, Deep 500 MB
+- CLEAR: you clear each app in Android, D.A.T measures and records what was freed
+- Stats: week, month and year charts, cleaning history, free storage
 
 ## Not built yet
-- Cache cleaning: CLEAR only opens Android's storage screen
-- Charts, cleaning history, notifications
+- Notifications
+- Silent or scheduled cleaning (needs Shizuku or system access)
 
 ## Before publishing on Google Play
 `QUERY_ALL_PACKAGES` is restricted and needs a declaration.

@@ -50,6 +50,14 @@ object StorageMonitor {
         )
     }.getOrNull()
 
+    /** Current cache of one app, or null if Android will not say. */
+    fun cacheOf(context: Context, packageName: String): Long? = runCatching {
+        val info = context.packageManager.getApplicationInfo(packageName, 0)
+        context.getSystemService(StorageStatsManager::class.java)
+            .queryStatsForPackage(info.storageUuid, packageName, Process.myUserHandle())
+            .cacheBytes
+    }.getOrNull()
+
     /** Reads every installed app and saves the result. Deletes nothing on the device. */
     suspend fun scan(context: Context) = lock.withLock {
         withContext(Dispatchers.IO) {

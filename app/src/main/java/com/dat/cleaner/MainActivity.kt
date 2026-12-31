@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        model.refresh()
+        model.onReturn()
     }
 
     private fun open(context: Context, intent: Intent) {

@@ -3,6 +3,7 @@ package com.dat.cleaner.ui
 import android.text.format.DateUtils
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -68,6 +69,7 @@ private enum class Tab(val title: String) { HOME("Home"), STATS("Stats"), MORE("
 
 private enum class Sort(val title: String) {
     MOST_CACHE("Most cache"),
+    CLEANED("Recently cleaned"),
     LEAST_CACHE("Least cache"),
     NAME("Name"),
 }
@@ -82,7 +84,15 @@ fun AppScreen(
     val state by model.state.collectAsStateWithLifecycle()
     val apps by model.apps.collectAsStateWithLifecycle()
     val scan by model.lastScan.collectAsStateWithLifecycle()
+    val cleans by model.cleans.collectAsStateWithLifecycle()
+    val scans by model.scans.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+    var cleaning by rememberSaveable { mutableStateOf(false) }
+    var showApps by rememberSaveable { mutableStateOf(false) }
+    // Only attempts that really freed something count as a cleaning.
+    val lastCleaned = remember(cleans) {
+        cleans.filter { it.freedBytes > 0 }.groupBy { it.packageName }.mapValues { e -> e.value.maxOf { it.time } }
+    }
 
     Scaffold(
         bottomBar = {
@@ -95,7 +105,7 @@ fun AppScreen(
                     }
                     NavigationBarItem(
                         selected = tab == item,
-                        onClick = { tab = item },
+                        onClick = { tab = item; cleaning = false },
                         icon = { Icon(icon, contentDescription = null) },
                         label = { Text(item.title) },
                     )
@@ -104,10 +114,27 @@ fun AppScreen(
         },
     ) { padding ->
         val content = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)
-        when (tab) {
-            Tab.HOME -> Home(state, apps, content, model, onGrantAccess, onOpenStorage) { tab = Tab.STATS }
-            Tab.STATS -> Stats(state, apps, scan, content, onGrantAccess, onOpenApp)
-            Tab.MORE -> More(state, content, model)
+        if (cleaning) {
+            CleanScreen(state, apps, content, { model.clean(it, onOpenApp) }, onOpenStorage) { cleaning = false }
+        } else {
+            when (tab) {
+                Tab.HOME -> Home(state, apps, content, model, onGrantAccess) { cleaning = true }
+                Tab.STATS -> Column(content) {
+                    Text("Stats", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !showApps, onClick = { showApps = false }, label = { Text("Overview") })
+                        FilterChip(selected = showApps, onClick = { showApps = true }, label = { Text("Apps") })
+                    }
+                    if (showApps) {
+                        Stats(state, apps, scan, lastCleaned, Modifier.weight(1f), onGrantAccess) {
+                            model.clean(it, onOpenApp)
+                        }
+                    } else {
+                        Overview(state, cleans, scans, Modifier.weight(1f))
+                    }
+                }
+                Tab.MORE -> More(state, content, model)
+            }
         }
     }
 }
@@ -131,8 +158,7 @@ private fun Home(
     modifier: Modifier,
     model: MainViewModel,
     onGrantAccess: () -> Unit,
-    onOpenStorage: () -> Unit,
-    onShowApps: () -> Unit,
+    onClear: () -> Unit,
 ) {
     Column(modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(16.dp))
@@ -147,14 +173,14 @@ private fun Home(
         Text(
             if (state.scanning) "Scanning…" else "$over apps over this limit",
             color = Blue,
-            modifier = Modifier.clickable(onClick = onShowApps).padding(12.dp),
+            modifier = Modifier.clickable(onClick = onClear).padding(12.dp),
         )
 
-        // Stage 1 has no cleaning engine, so CLEAR must not claim to delete anything.
-        Button(onClick = onOpenStorage, modifier = Modifier.fillMaxWidth().height(60.dp)) {
+        Button(onClick = onClear, modifier = Modifier.fillMaxWidth().height(60.dp)) {
             Text("CLEAR", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
-        Text("Opens Android's storage screen. Nothing is deleted by D.A.T.", fontSize = 12.sp, color = Color.Gray)
+        Text("You confirm each app in Android. D.A.T checks what was really cleared.", fontSize = 12.sp, color = Color.Gray)
+        state.cleanResult?.let { Text(it, color = Blue) }
         state.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
         state.device?.let { device ->
@@ -176,14 +202,16 @@ private fun Stats(
     state: UiState,
     apps: List<AppRecord>,
     scan: ScanRecord?,
+    lastCleaned: Map<String, Long>,
     modifier: Modifier,
     onGrantAccess: () -> Unit,
-    onOpenApp: (String) -> Unit,
+    onClean: (AppRecord) -> Unit,
 ) {
     var sort by rememberSaveable { mutableStateOf(Sort.MOST_CACHE) }
-    val sorted = remember(apps, sort) {
+    val sorted = remember(apps, sort, lastCleaned) {
         when (sort) {
             Sort.MOST_CACHE -> apps.sortedByDescending { it.cacheBytes ?: -1 }
+            Sort.CLEANED -> apps.sortedByDescending { lastCleaned[it.packageName] ?: 0 }
             Sort.LEAST_CACHE -> apps.sortedBy { it.cacheBytes ?: Long.MAX_VALUE }
             Sort.NAME -> apps.sortedBy { it.label.lowercase() }
         }
@@ -192,7 +220,6 @@ private fun Stats(
 
     LazyColumn(modifier) {
         item {
-            Text("Stats", fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 12.dp))
             if (!state.hasUsageAccess) AccessCard(onGrantAccess)
             if (scan != null && scan.measuredCount > 0) {
                 Text("Total app cache: ${formatBytes(scan.cacheBytes)}", fontWeight = FontWeight.Bold)
@@ -201,34 +228,23 @@ private fun Stats(
             } else {
                 Text("Cache totals unavailable")
             }
-            Text("Total cleared: nothing yet (cleaning is not built)", color = Color.Gray)
-            Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Sort.entries.forEach {
                     FilterChip(selected = sort == it, onClick = { sort = it }, label = { Text(it.title) })
                 }
             }
         }
         items(sorted, key = { it.packageName }) { app ->
-            AppRow(app, largest, state.intensity.thresholdBytes) { onOpenApp(app.packageName) }
+            AppRow(app, largest, state.intensity.thresholdBytes, lastCleaned[app.packageName]) { onClean(app) }
             HorizontalDivider()
         }
     }
 }
 
 @Composable
-private fun AppRow(app: AppRecord, largestCache: Long, limit: Long, onClick: () -> Unit) {
-    val context = LocalContext.current
-    val icon by produceState<ImageBitmap?>(null, app.packageName) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                context.packageManager.getApplicationIcon(app.packageName).toBitmap(96, 96).asImageBitmap()
-            }.getOrNull()
-        }
-    }
+private fun AppRow(app: AppRecord, largestCache: Long, limit: Long, cleaned: Long?, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp)) {
-        Column(Modifier.size(40.dp)) {
-            icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(40.dp)) }
-        }
+        AppIcon(app.packageName)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(app.label, fontWeight = FontWeight.Bold)
@@ -258,8 +274,23 @@ private fun AppRow(app: AppRecord, largestCache: Long, limit: Long, onClick: () 
                     color = if (cache > limit) Color(0xFFDC2626) else Color.Gray,
                 )
             }
-            Text("Checked ${ago(app.lastMonitored)} · Last cleaned: never by D.A.T", fontSize = 12.sp, color = Color.Gray)
+            Text("Checked ${ago(app.lastMonitored)} · Last cleaned: ${cleaned?.let { ago(it) } ?: "never by D.A.T"}", fontSize = 12.sp, color = Color.Gray)
         }
+    }
+}
+
+@Composable
+internal fun AppIcon(packageName: String) {
+    val context = LocalContext.current
+    val icon by produceState<ImageBitmap?>(null, packageName) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.packageManager.getApplicationIcon(packageName).toBitmap(96, 96).asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    Column(Modifier.size(40.dp)) {
+        icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(40.dp)) }
     }
 }
 

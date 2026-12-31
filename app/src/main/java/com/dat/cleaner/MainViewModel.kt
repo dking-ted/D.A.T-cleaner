@@ -5,10 +5,12 @@ import android.content.Context
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dat.cleaner.cleaning.CleanVerifier
 import com.dat.cleaner.core.Intensity
 import com.dat.cleaner.core.sanitizeInterval
 import com.dat.cleaner.data.AppDatabase
 import com.dat.cleaner.data.AppRecord
+import com.dat.cleaner.data.CleanRecord
 import com.dat.cleaner.data.ScanRecord
 import com.dat.cleaner.monitoring.DeviceStorage
 import com.dat.cleaner.monitoring.MonitorScheduler
@@ -28,6 +30,7 @@ data class UiState(
     val scanning: Boolean = false,
     val device: DeviceStorage? = null,
     val message: String? = null,
+    val cleanResult: String? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -47,14 +50,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val lastScan: StateFlow<ScanRecord?> =
         dao.lastScan().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val cleans: StateFlow<List<CleanRecord>> =
+        dao.cleans().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val scans: StateFlow<List<ScanRecord>> =
+        dao.scansSince(System.currentTimeMillis() - 366L * 24 * 60 * 60 * 1000)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         MonitorScheduler.schedule(app, _state.value.intervalMinutes, replace = false)
     }
 
     private var lastRefresh = 0L
 
-    /** Called whenever the app comes back to the front, e.g. after granting access. */
-    fun refresh() {
+    /** Measures the app, then opens its Android settings page. */
+    fun clean(app: AppRecord, open: (String) -> Unit) {
+        viewModelScope.launch {
+            _state.value = _state.value.copy(cleanResult = null)
+            CleanVerifier.start(getApplication(), app.packageName, app.label)
+            open(app.packageName)
+        }
+    }
+
+    /** Called whenever the app comes back to the front. */
+    fun onReturn() {
+        viewModelScope.launch {
+            val result = CleanVerifier.finish(getApplication())
+            if (result != null) {
+                _state.value = _state.value.copy(cleanResult = result)
+                lastRefresh = 0 // rescan so the lists show the new size
+            }
+            refresh()
+        }
+    }
+
+    private fun refresh() {
         if (_state.value.scanning) return
         val context = getApplication<Application>()
         // Avoid rescanning on every quick return, unless usage access has just changed.

@@ -11,6 +11,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** Latest reading for each app. Sizes are null when Android would not report them. */
@@ -45,6 +47,28 @@ data class ScanRecord(
     val totalBytes: Long,
 )
 
+/** A cleaning attempt, checked by measuring before and after. freedBytes 0 = nothing changed. */
+@Entity(tableName = "cleans")
+data class CleanRecord(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val time: Long,
+    val packageName: String,
+    val label: String,
+    val freedBytes: Long,
+    val method: String,
+)
+
+/** Adds the cleaning table without losing stage 1 data. */
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `cleans` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`time` INTEGER NOT NULL, `packageName` TEXT NOT NULL, `label` TEXT NOT NULL, " +
+                "`freedBytes` INTEGER NOT NULL, `method` TEXT NOT NULL)",
+        )
+    }
+}
+
 @Dao
 interface StorageDao {
     @Query("SELECT * FROM apps")
@@ -55,6 +79,15 @@ interface StorageDao {
 
     @Query("SELECT * FROM scans ORDER BY time DESC LIMIT 1")
     fun lastScan(): Flow<ScanRecord?>
+
+    @Query("SELECT * FROM scans WHERE time >= :since AND measuredCount > 0 ORDER BY time")
+    fun scansSince(since: Long): Flow<List<ScanRecord>>
+
+    @Query("SELECT * FROM cleans ORDER BY time DESC")
+    fun cleans(): Flow<List<CleanRecord>>
+
+    @Insert
+    suspend fun addClean(record: CleanRecord)
 
     @Upsert
     suspend fun upsert(apps: List<AppRecord>)
@@ -86,7 +119,7 @@ interface StorageDao {
     }
 }
 
-@Database(entities = [AppRecord::class, AppHistory::class, ScanRecord::class], version = 1, exportSchema = false)
+@Database(entities = [AppRecord::class, AppHistory::class, ScanRecord::class, CleanRecord::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun dao(): StorageDao
 
@@ -95,6 +128,7 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "dat.db")
+                .addMigrations(MIGRATION_1_2)
                 .build()
                 .also { instance = it }
         }
